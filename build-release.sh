@@ -50,5 +50,6 @@ build openbsd amd64
 
 echo ""
 (cd "$OUTPUT_DIR" && cat ts-ssh-"$VERSION"-*.sha256 > checksums.sha256 && sha256sum -c checksums.sha256)
+./scripts/package-release.sh "$VERSION"
 echo "Build complete! Artifacts in ${OUTPUT_DIR}/"
 ls -lh ${OUTPUT_DIR}/

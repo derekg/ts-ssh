@@ -1,5 +1,13 @@
 # ts-ssh Release Notes
 
+## [v0.9.1](releases/RELEASE_NOTES_v0.9.1.md)
+
+Failed SCP downloads preserve existing files. This release adds isolated OpenSSH tests and [binary archives for eight platforms](https://github.com/derekg/ts-ssh/releases/tag/v0.9.1).
+
+## [v0.9.0](releases/RELEASE_NOTES_v0.9.0.md)
+
+SSH prefers hybrid ML-KEM/X25519 key exchange with compatible servers. Host verification continues checking valid entries in mixed known_hosts files.
+
 ## Post-0.8.0 Bug Fixes
 
 Date: 2026-05-30

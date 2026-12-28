@@ -26,13 +26,17 @@ A streamlined command-line SSH client and SCP utility that connects to your Tail
 
 ## Prerequisites
 
-- **Go:** Version 1.27.4 or later (`go version`)
+- **Go for source builds:** Version 1.27.4 or later (`go version`)
 - **Tailscale Account:** An active Tailscale account
 - **Target Node:** A machine within your Tailscale network running an SSH server
 
 ## Installation
 
-### Using `go install` (Recommended)
+### Prebuilt downloads
+
+Choose your platform from the [latest release](https://github.com/derekg/ts-ssh/releases/latest). Download the Windows ZIP or the tar.gz archive for macOS, Linux, FreeBSD, or OpenBSD. Compare the archive’s SHA-256 digest against `archives.sha256` before extracting. Copy `ts-ssh` or `ts-ssh.exe` to a directory on your PATH. Standalone executables use `checksums.sha256`.
+
+### Using `go install`
 
 ```bash
 go install github.com/derekg/ts-ssh@latest
@@ -295,7 +299,7 @@ On Debian amd64 with Bubblewrap, unprivileged user namespaces, and OpenSSH 10 in
 
 ### Release checks
 
-Install `govulncheck` with `go install golang.org/x/vuln/cmd/govulncheck@v1.11.0` and put the Go bin directory on PATH. Run `make check` for the race, integration, and vulnerability checks used by CI on pushes to main, pull requests, and nightly. Use `make release` to require these checks before building binaries and SHA-256 checksums. Publication is separate.
+Install `govulncheck` with `go install golang.org/x/vuln/cmd/govulncheck@v1.11.0` and put the Go bin directory on PATH. Run `make check` for the race, integration, and vulnerability checks used by CI on pushes to main, pull requests, and nightly. Use `make release` on Linux to require these checks before building binaries, archives, and SHA-256 checksums. Packaging requires GNU tar, gzip, 7-Zip (`7z`), and the corresponding `releases/RELEASE_NOTES_vX.Y.Z.md`. Run `./scripts/package-release.sh vX.Y.Z` to package an existing verified build. Publication is separate.
 
 ## Comparison to Standard SSH
 

@@ -30,3 +30,7 @@ Thumbs.db
 # If your default is ~/.config/ts-ssh-client, this isn't strictly needed here.
 # If you use the fallback ts-ssh-client-state, add it:
 ts-ssh-client-state/
+
+# Generated manifests for binary and archive downloads
+/releases/v*/checksums.sha256
+/releases/v*/archives.sha256
