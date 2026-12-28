@@ -1,0 +1,101 @@
+package ssh
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"os"
+	"os/user"
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+func newHostKey(t *testing.T) ssh.PublicKey {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// unsupportedKeyLine returns a known_hosts line with a key type that
+// x/crypto/ssh cannot parse.
+func unsupportedKeyLine(host, keyType string) string {
+	blob := ssh.Marshal(struct {
+		Type string
+		Key  []byte
+	}{keyType, make([]byte, 32)})
+	return host + " " + keyType + " " + base64.StdEncoding.EncodeToString(blob)
+}
+
+func writeKnownHosts(t *testing.T, content string) (*user.User, string) {
+	t.Helper()
+	home := t.TempDir()
+	path := filepath.Join(home, ".ssh", "known_hosts")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return &user.User{HomeDir: home}, path
+}
+
+func TestKnownHostsWithUnsupportedKeyType(t *testing.T) {
+	logger := log.New(io.Discard, "", 0)
+	remote := &net.TCPAddr{IP: net.IPv4(100, 64, 0, 1), Port: 22}
+	known, changed := newHostKey(t), newHostKey(t)
+
+	tests := []struct {
+		name string
+		line string
+	}{
+		{"ML-DSA hybrid", unsupportedKeyLine("other", "ssh-mldsa44-ed25519")},
+		{"unknown future type", unsupportedKeyLine("other", "ssh-future@example.com")},
+		{"revoked key", "@revoked " + unsupportedKeyLine("*", "ssh-future@example.com")},
+		{"invalid base64", "other ssh-ed25519 !!!"},
+		{"incomplete line", "other"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			currentUser, path := writeKnownHosts(t, "# comment\n"+tt.line+"\n"+knownhosts.Line([]string{"srv"}, known)+"\n")
+			callback, err := CreateKnownHostsCallback(currentUser, logger)
+			if err != nil {
+				t.Fatalf("CreateKnownHostsCallback() error = %v", err)
+			}
+
+			if err := callback("srv:22", remote, known); err != nil {
+				t.Errorf("known key rejected: %v", err)
+			}
+
+			err = callback("srv:22", remote, changed)
+			var keyErr *knownhosts.KeyError
+			if !errors.As(err, &keyErr) || len(keyErr.Want) != 1 {
+				t.Fatalf("changed key: got error %v, want a KeyError with one known key", err)
+			}
+			if got := keyErr.Want[0]; got.Filename != path || got.Line != 3 {
+				t.Errorf("offending key at %s:%d, want %s:3", got.Filename, got.Line, path)
+			}
+		})
+	}
+}
+
+// A file that still cannot be parsed must not turn every host into a new one.
+func TestKnownHostsUnparseable(t *testing.T) {
+	currentUser, _ := writeKnownHosts(t, "|1|broken "+string(ssh.MarshalAuthorizedKey(newHostKey(t))))
+	if _, err := CreateKnownHostsCallback(currentUser, log.New(io.Discard, "", 0)); err == nil {
+		t.Error("expected an error for an unparseable known_hosts file")
+	}
+}
