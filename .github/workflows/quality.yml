@@ -1,0 +1,25 @@
+name: Quality
+on:
+  pull_request:
+  push:
+    branches: [main, 'ci/**']
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: make check

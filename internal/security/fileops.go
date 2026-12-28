@@ -2,6 +2,7 @@ package security
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -170,6 +171,21 @@ type atomicReplaceInfo struct {
 // Global map to track files that need atomic replacement with thread safety
 var atomicReplaceFilesMutex sync.RWMutex
 var atomicReplaceFiles = make(map[*os.File]atomicReplaceInfo)
+
+// WriteDownload publishes a download only after the transfer and close succeed.
+func WriteDownload(path string, transfer func(*os.File) error) error {
+	f, err := CreateSecureDownloadFileWithReplace(path)
+	if err != nil {
+		return err
+	}
+	if err := transfer(f); err != nil {
+		atomicReplaceFilesMutex.Lock()
+		delete(atomicReplaceFiles, f)
+		atomicReplaceFilesMutex.Unlock()
+		return errors.Join(err, f.Close(), os.Remove(f.Name()))
+	}
+	return CompleteAtomicReplacement(f)
+}
 
 // CompleteAtomicReplacement performs atomic replacement for a file
 func CompleteAtomicReplacement(file *os.File) error {

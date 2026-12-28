@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-VERSION="v0.9.0"
+VERSION="v0.9.1"
 OUTPUT_DIR="releases/$VERSION"
 mkdir -p "$OUTPUT_DIR"
 

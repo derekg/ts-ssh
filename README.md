@@ -283,38 +283,19 @@ ts-ssh/
 
 ## Testing
 
-Comprehensive test suite with 440+ tests covering unit tests, integration tests, and E2E scenarios:
+Run `go test ./...` for the fast suite. On Linux, `make test` verifies modules, runs Go vet, and exercises the suite with the race detector. Install a C compiler for race detection.
 
-```bash
-# Run all tests
-go test ./...
+### OpenSSH integration
 
-# Run with verbose output
-go test ./... -v
+Run `make test-integration` with Go and Docker. It compiles the CLI and an isolated Tailnet test harness, then runs them with Debian trixie OpenSSH restricted to hybrid ML-KEM/X25519 and Debian bookworm OpenSSH restricted to Curve25519. The images need network access during build. Each test container runs without external networking, mounted credentials, or privileged access.
 
-# Run with coverage
-go test ./... -cover
+The harness creates disposable keys, a local control server, a relay, and a peer that forwards port 22 to OpenSSH. It checks IPv4 and IPv6 commands, reconnects, changed and revoked keys, binary SCP round trips, failed downloads, and SOCKS5 forwarding. It needs no Tailscale account.
 
-# Run security tests
-go test ./... -run "Test.*[Ss]ecure" -v
+On Debian amd64 with Bubblewrap, unprivileged user namespaces, and OpenSSH 10 installed, `make test-integration RUNNER=bwrap` runs both key exchange configurations against the installed server.
 
-# Run E2E tests
-go test ./... -run "TestE2E" -v
+### Release checks
 
-# Check for race conditions
-go test ./... -race
-
-# Cross-platform testing
-GOOS=windows go test ./...
-GOOS=darwin go test ./...
-```
-
-**Test Coverage:**
-- Overall: 35.5%
-- Security modules: 69.4%
-- Error handling: 84.6%
-- Platform utilities: 100%
-- Critical parsing functions: 95-100%
+Install `govulncheck` with `go install golang.org/x/vuln/cmd/govulncheck@v1.11.0` and put the Go bin directory on PATH. Run `make check` for the race, integration, and vulnerability checks used by CI on pushes to main, pull requests, and nightly. Use `make release` to require these checks before building binaries and SHA-256 checksums. Publication is separate.
 
 ## Comparison to Standard SSH
 

@@ -146,18 +146,9 @@ func HandleCliScp(
 	} else { // Download
 		logger.Printf("CLI SCP: Downloading %s@%s:%s to %s", sshUser, targetHost, remotePath, localPath)
 
-		// Create file securely with atomic replacement to prevent race conditions
-		localFile, errOpen := security.CreateSecureDownloadFileWithReplace(localPath)
-		if errOpen != nil {
-			return fmt.Errorf("CLI SCP: failed to create secure local file %s for download: %w", localPath, errOpen)
-		}
-		defer func() {
-			if err := security.CompleteAtomicReplacement(localFile); err != nil {
-				logger.Printf("Warning: failed to complete atomic file replacement: %v", err)
-			}
-		}()
-
-		errCopy := scpCl.CopyFromRemote(ctx, localFile, remotePath)
+		errCopy := security.WriteDownload(localPath, func(f *os.File) error {
+			return scpCl.CopyFromRemote(ctx, f, remotePath)
+		})
 		if errCopy != nil {
 			if ctx.Err() != nil {
 				logger.Printf("CLI SCP download cancelled: %v", ctx.Err())

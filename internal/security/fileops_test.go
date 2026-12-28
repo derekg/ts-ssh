@@ -1,6 +1,8 @@
 package security
 
 import (
+	"errors"
+	"io"
 	"io/ioutil"
 	"os"
 	"path/filepath"
@@ -417,5 +419,43 @@ func TestSecureFileOperationsConcurrency(t *testing.T) {
 
 	if successCount != 1 {
 		t.Errorf("Expected exactly 1 success in concurrent file creation, got %d", successCount)
+	}
+}
+
+func TestInterruptedDownload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "destination")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var partial *os.File
+	err := WriteDownload(path, func(f *os.File) error {
+		partial = f
+		if _, err := f.WriteString("incomplete"); err != nil {
+			return err
+		}
+		return io.ErrUnexpectedEOF
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("transfer error: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "original" {
+		t.Fatalf("destination %q: %v", data, err)
+	}
+	if _, err := os.Stat(partial.Name()); !os.IsNotExist(err) {
+		t.Fatalf("temporary file left behind: %v", err)
+	}
+	atomicReplaceFilesMutex.RLock()
+	defer atomicReplaceFilesMutex.RUnlock()
+	if _, ok := atomicReplaceFiles[partial]; ok {
+		t.Error("temporary file still registered")
+	}
+}
+
+func TestDownloadRenameFailure(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteDownload(dir, func(*os.File) error { return nil }); err == nil {
+		t.Fatal("expected error replacing a directory")
 	}
 }
