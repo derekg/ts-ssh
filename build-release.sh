@@ -1,8 +1,9 @@
 #!/bin/bash
 set -e
 
-VERSION="v0.8.1"
-OUTPUT_DIR="releases/v0.8.1"
+VERSION="v0.9.0"
+OUTPUT_DIR="releases/$VERSION"
+mkdir -p "$OUTPUT_DIR"
 
 # Build function
 build() {
@@ -15,7 +16,7 @@ build() {
     fi
     
     echo "Building $OUTPUT_NAME..."
-    CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build \
+    CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath \
         -ldflags "-X main.version=${VERSION}" \
         -o "${OUTPUT_DIR}/${OUTPUT_NAME}" \
         .
@@ -48,5 +49,6 @@ build freebsd amd64
 build openbsd amd64
 
 echo ""
+(cd "$OUTPUT_DIR" && cat ts-ssh-"$VERSION"-*.sha256 > checksums.sha256 && sha256sum -c checksums.sha256)
 echo "Build complete! Artifacts in ${OUTPUT_DIR}/"
 ls -lh ${OUTPUT_DIR}/

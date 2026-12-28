@@ -2,7 +2,6 @@ package ssh
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -281,20 +280,9 @@ func CreateKnownHostsCallback(currentUser *user.User, logger *log.Logger) (ssh.H
 
 	hostKeyCallback, err := knownhosts.New(knownHostsPath)
 	if err != nil {
-		data, readErr := os.ReadFile(knownHostsPath)
-		if readErr != nil {
-			logger.Printf("Could not initialize known_hosts callback using %s: %v. Host key verification will prompt for every new host without persistence.", knownHostsPath, err)
-			return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-				return handleHostKey(hostname, remote, key, "", logger)
-			}, nil
-		}
-
-		// One bad line fails the whole file. Retry without the lines whose key
-		// cannot be parsed, so the remaining entries are still checked.
-		hostKeyCallback, err = parseKnownHosts(data, knownHostsPath, logger)
-		if err != nil {
-			return nil, fmt.Errorf("could not parse %s: %w", knownHostsPath, err)
-		}
+		// The parser tolerates unsupported entries alongside valid ones.
+		// Never treat an unreadable or entirely invalid file as an empty one.
+		return nil, fmt.Errorf("cannot load %s: %w", knownHostsPath, err)
 	}
 
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
@@ -304,64 +292,11 @@ func CreateKnownHostsCallback(currentUser *user.User, logger *log.Logger) (ssh.H
 		}
 		var keyErr *knownhosts.KeyError
 		if errors.As(err, &keyErr) {
-			// parseKnownHosts reads a temporary copy; report the real file.
-			for i := range keyErr.Want {
-				keyErr.Want[i].Filename = knownHostsPath
-			}
 			return handleHostKey(hostname, remote, key, knownHostsPath, logger, keyErr)
 		}
 		logger.Printf("Unexpected error during host key verification for %s: %v", hostname, err)
 		return fmt.Errorf("unexpected error during host key verification: %w", err)
 	}, nil
-}
-
-// parseKnownHosts parses known_hosts data, skipping lines whose key cannot be
-// parsed, such as key types that x/crypto/ssh does not support. OpenSSH skips
-// such lines too. Skipped lines are left blank to keep the line numbers.
-func parseKnownHosts(data []byte, knownHostsPath string, logger *log.Logger) (ssh.HostKeyCallback, error) {
-	lines := strings.Split(string(data), "\n")
-	for i, line := range lines {
-		if err := checkKnownHostsKey(line); err != nil {
-			logger.Printf("Skipping %s:%d: %v", knownHostsPath, i+1, err)
-			lines[i] = ""
-		}
-	}
-
-	// knownhosts.New only accepts file names.
-	tmp, err := os.CreateTemp("", "ts-ssh-known-hosts-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(strings.Join(lines, "\n"))
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, err
-	}
-	return knownhosts.New(tmp.Name())
-}
-
-// checkKnownHostsKey returns an error if the key of a known_hosts line cannot
-// be parsed. Blank lines and comments are fine.
-func checkKnownHostsKey(line string) error {
-	fields := strings.Fields(line)
-	if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
-		return nil
-	}
-	if strings.HasPrefix(fields[0], "@") {
-		fields = fields[1:]
-	}
-	if len(fields) < 3 {
-		return errors.New("incomplete known_hosts line")
-	}
-	blob, err := base64.StdEncoding.DecodeString(fields[2])
-	if err != nil {
-		return err
-	}
-	_, err = ssh.ParsePublicKey(blob)
-	return err
 }
 
 func handleHostKey(hostname string, remote net.Addr, key ssh.PublicKey, knownHostsPath string, logger *log.Logger, keyErr ...*knownhosts.KeyError) error {
@@ -381,7 +316,7 @@ func handleHostKey(hostname string, remote net.Addr, key ssh.PublicKey, knownHos
 		fmt.Fprintf(os.Stderr, "The fingerprint for the %s key sent by the remote host %s is:\n%s\n", key.Type(), remote.String(), ssh.FingerprintSHA256(key))
 		fmt.Fprintf(os.Stderr, "Please contact your system administrator.\n")
 		for _, kh := range specificKeyError.Want {
-			fmt.Fprintf(os.Stderr, "Offending ECDSA key in %s:%d\n", kh.Filename, kh.Line)
+			fmt.Fprintf(os.Stderr, "Offending %s key in %s:%d\n", kh.Key.Type(), kh.Filename, kh.Line)
 		}
 		return specificKeyError
 	} else {

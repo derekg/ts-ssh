@@ -37,7 +37,7 @@ ts-ssh/
 
 ### Prerequisites
 ```bash
-# Go 1.24+ required
+# Go 1.27.4+ required
 go version
 
 # Development tools

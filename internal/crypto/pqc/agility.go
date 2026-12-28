@@ -70,18 +70,18 @@ func initializeAlgorithms() map[string]*Algorithm {
 		"ssh-ed25519": {
 			Name:             "ssh-ed25519",
 			Type:             "hostkey",
-			QuantumSafe:      true, // Ed25519 signatures are quantum-resistant
-			QuantumResistant: true,
+			QuantumSafe:      false,
+			QuantumResistant: false,
 			SecurityBits:     128,
-			QuantumBits:      128,
+			QuantumBits:      0,
 		},
 		"rsa-sha2-512": {
 			Name:             "rsa-sha2-512",
 			Type:             "hostkey",
 			QuantumSafe:      false,
-			QuantumResistant: true, // Partially resistant with larger keys
+			QuantumResistant: false,
 			SecurityBits:     128,
-			QuantumBits:      64, // Degraded by quantum attacks
+			QuantumBits:      0,
 		},
 		"ecdsa-sha2-nistp256": {
 			Name:             "ecdsa-sha2-nistp256",
@@ -150,11 +150,11 @@ func (as *AlgorithmSelector) SelectKeyExchange(serverAlgos []string) (string, er
 func (as *AlgorithmSelector) SelectHostKeyAlgorithm(serverAlgos []string) (string, error) {
 	as.logger.Printf("PQC: Selecting host key algorithm from: %v", serverAlgos)
 
-	// Prefer quantum-resistant signatures
+	// Host signatures are independent of hybrid key exchange.
 	preferences := []string{
-		"ssh-ed25519",                      // Quantum-resistant
-		"ssh-ed25519-cert-v01@openssh.com", // Quantum-resistant certificates
-		"rsa-sha2-512",                     // Better resistance with larger keys
+		"ssh-ed25519",
+		"ssh-ed25519-cert-v01@openssh.com",
+		"rsa-sha2-512",
 		"rsa-sha2-256",
 	}
 

@@ -67,7 +67,7 @@ ts-ssh usuario@servidor                   # Patrones de uso clásicos
 
 ## Prerrequisitos
 
-*   **Go:** Versión 1.18 o posterior instalada (`go version`).
+*   **Go:** Versión 1.27.4 o posterior instalada (`go version`).
 *   **Cuenta Tailscale:** Una cuenta Tailscale activa.
 *   **Nodo Destino:** Una máquina dentro de tu red Tailscale ejecutando un servidor SSH que permita conexiones desde tu usuario/clave/contraseña.
 

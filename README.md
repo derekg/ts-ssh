@@ -26,7 +26,7 @@ A streamlined command-line SSH client and SCP utility that connects to your Tail
 
 ## Prerequisites
 
-- **Go:** Version 1.18 or later (`go version`)
+- **Go:** Version 1.27.4 or later (`go version`)
 - **Tailscale Account:** An active Tailscale account
 - **Target Node:** A machine within your Tailscale network running an SSH server
 

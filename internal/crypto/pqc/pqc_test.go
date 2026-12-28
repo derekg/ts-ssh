@@ -56,10 +56,10 @@ func TestIsQuantumResistantSignature(t *testing.T) {
 		algo     string
 		expected bool
 	}{
-		{"ssh-ed25519", true},
-		{"ssh-ed25519-cert-v01@openssh.com", true},
-		{"rsa-sha2-512", true},
-		{"rsa-sha2-256", true},
+		{"ssh-ed25519", false},
+		{"ssh-ed25519-cert-v01@openssh.com", false},
+		{"rsa-sha2-512", false},
+		{"rsa-sha2-256", false},
 		{"ecdsa-sha2-nistp256", false},
 		{"ssh-rsa", false},
 	}
@@ -132,6 +132,9 @@ func TestConfigureSSHConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sshConfig := &ssh.ClientConfig{}
 			ConfigureSSHConfig(sshConfig, tt.pqcConfig)
+			if sshConfig.HostKeyAlgorithms != nil {
+				t.Error("key exchange settings should preserve SSH host key defaults")
+			}
 			tt.checkFunc(t, sshConfig)
 		})
 	}

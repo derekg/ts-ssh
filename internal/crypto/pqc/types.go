@@ -95,13 +95,8 @@ var SupportedPQCKeyExchanges = []string{
 	"x25519-kyber768",                    // Kyber + X25519 hybrid
 }
 
-// Quantum-resistant signature algorithms (Ed25519 is quantum-resistant for signatures)
-var QuantumResistantSignatures = []string{
-	"ssh-ed25519",                      // 128-bit post-quantum security
-	"ssh-ed25519-cert-v01@openssh.com", // Ed25519 certificates
-	"rsa-sha2-512",                     // Larger RSA for better resistance
-	"rsa-sha2-256",                     // Larger RSA for better resistance
-}
+// No supported host signature algorithm provides post-quantum authentication.
+var QuantumResistantSignatures []string
 
 // IsPQCKeyExchange checks if an algorithm is a PQC key exchange
 func IsPQCKeyExchange(algo string) bool {
@@ -136,7 +131,7 @@ func ConfigureSSHConfig(config *ssh.ClientConfig, pqcConfig *Config) {
 		// Add PQC algorithms first
 		for _, algo := range pqcConfig.PreferredPQCAlgos {
 			// Only add algorithms that OpenSSH currently supports
-			if algo == "sntrup761x25519-sha512@openssh.com" {
+			if algo == "sntrup761x25519-sha512@openssh.com" || algo == ssh.KeyExchangeMLKEM768X25519 {
 				kexAlgos = append(kexAlgos, algo)
 			}
 		}
@@ -147,10 +142,5 @@ func ConfigureSSHConfig(config *ssh.ClientConfig, pqcConfig *Config) {
 		}
 
 		config.KeyExchanges = kexAlgos
-	}
-
-	// Configure quantum-resistant host key algorithms
-	if len(config.HostKeyAlgorithms) == 0 {
-		config.HostKeyAlgorithms = QuantumResistantSignatures
 	}
 }

@@ -186,7 +186,7 @@ func runSCP(source, dest, defaultUser, keyPath, tsnetDir, controlURL string, ins
 	}
 
 	// Parse target host for user@host[:port]
-	sshUser, host, port, err := parseSSHTarget(targetHost, defaultUser, "22")
+	sshUser, host, _, err := parseSSHTarget(targetHost, defaultUser, scp.DefaultSshPort)
 	if err != nil {
 		return err
 	}
@@ -211,10 +211,9 @@ func runSCP(source, dest, defaultUser, keyPath, tsnetDir, controlURL string, ins
 		currentUser = &osuser.User{Username: sshUser}
 	}
 
-	// Perform SCP operation
-	addr := host + ":" + port
+	// HandleCliScp adds the SSH port when dialing.
 	if err := scp.HandleCliScp(srv, ctx, logger, sshUser, keyPath, insecure, currentUser,
-		localPath, remotePath, addr, upload, verbose); err != nil {
+		localPath, remotePath, host, upload, verbose); err != nil {
 		return fmt.Errorf("SCP failed: %w", err)
 	}
 

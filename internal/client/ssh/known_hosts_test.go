@@ -99,3 +99,27 @@ func TestKnownHostsUnparseable(t *testing.T) {
 		t.Error("expected an error for an unparseable known_hosts file")
 	}
 }
+
+func TestKnownHostsRevokedWithUnsupportedEntry(t *testing.T) {
+	key := newHostKey(t)
+	mixed := unsupportedKeyLine("other", "ssh-future@example.com") + "\n@revoked " + knownhosts.Line([]string{"*"}, key) + "\n"
+	currentUser, path := writeKnownHosts(t, mixed)
+	callback, err := CreateKnownHostsCallback(currentUser, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = callback("srv:22", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 22}, key)
+	var revoked *knownhosts.RevokedError
+	if !errors.As(err, &revoked) || revoked.Revoked.Filename != path || revoked.Revoked.Line != 2 {
+		t.Fatalf("expected revoked key at %s:2, got %v", path, err)
+	}
+}
+
+func TestKnownHostsOnlyInvalidEntries(t *testing.T) {
+	for _, line := range []string{"srv ssh-ed25519 !!!", unsupportedKeyLine("srv", "ssh-future@example.com")} {
+		currentUser, _ := writeKnownHosts(t, line+"\n")
+		if _, err := CreateKnownHostsCallback(currentUser, log.New(io.Discard, "", 0)); err == nil {
+			t.Error("expected invalid known_hosts to stop verification")
+		}
+	}
+}
