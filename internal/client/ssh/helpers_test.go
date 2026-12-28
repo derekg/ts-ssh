@@ -1,9 +1,14 @@
 package ssh
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"log"
+	"net"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func TestCreateSSHConfig(t *testing.T) {
@@ -62,6 +67,69 @@ func TestCreateSSHConfig(t *testing.T) {
 			if len(sshConfig.Auth) == 0 {
 				t.Error("createSSHConfig() Auth methods should not be empty")
 			}
+		})
+	}
+}
+
+// serveKex accepts one connection as an SSH server that only offers the given
+// key exchange, and returns its address.
+func serveKex(t *testing.T, kex string) string {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverConfig := &ssh.ServerConfig{
+		Config:       ssh.Config{KeyExchanges: []string{kex}},
+		NoClientAuth: true,
+	}
+	serverConfig.AddHostKey(signer)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if serverConn, _, _, err := ssh.NewServerConn(conn, serverConfig); err == nil {
+			serverConn.Wait()
+		}
+	}()
+	return listener.Addr().String()
+}
+
+func TestCreateSSHConfigKeyExchange(t *testing.T) {
+	sshConfig, err := createSSHConfig(SSHConnectionConfig{
+		User:            "testuser",
+		TargetHost:      "testhost",
+		InsecureHostKey: true,
+		Logger:          createQuietLogger(),
+	})
+	if err != nil {
+		t.Fatalf("createSSHConfig() error = %v", err)
+	}
+	sshConfig.Auth = nil // the server does not ask for authentication
+
+	if got := sshConfig.KeyExchanges[0]; got != "mlkem768x25519-sha256" {
+		t.Errorf("preferred key exchange = %s, want mlkem768x25519-sha256", got)
+	}
+
+	for _, kex := range []string{"mlkem768x25519-sha256", "curve25519-sha256"} {
+		t.Run(kex, func(t *testing.T) {
+			client, err := ssh.Dial("tcp", serveKex(t, kex), sshConfig)
+			if err != nil {
+				t.Fatalf("handshake failed: %v", err)
+			}
+			client.Close()
 		})
 	}
 }

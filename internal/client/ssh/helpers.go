@@ -106,6 +106,7 @@ func createSSHConfig(config SSHConnectionConfig) (*ssh.ClientConfig, error) {
 		Config: ssh.Config{
 			// Set default key exchanges to match what OpenSSH client typically supports
 			KeyExchanges: []string{
+				"mlkem768x25519-sha256", // post-quantum hybrid
 				"curve25519-sha256",
 				"curve25519-sha256@libssh.org",
 				"ecdh-sha2-nistp256",

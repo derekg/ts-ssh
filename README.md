@@ -22,7 +22,7 @@ A streamlined command-line SSH client and SCP utility that connects to your Tail
 - **Composable** - works perfectly in scripts and automation
 - **Clear error handling** and helpful feedback
 - **Enterprise-grade security** features built-in
-- **Post-quantum cryptography** support
+- **Post-quantum key exchange** (`mlkem768x25519-sha256`) with servers that support it
 
 ## Prerequisites
 
@@ -243,7 +243,7 @@ Once authorized, `ts-ssh` stores authentication keys in the state directory (`~/
 - **Process Protection**: Credential masking in process lists and environment
 - **Atomic File Operations**: Race condition prevention in file handling
 - **Cross-Platform Security**: Platform-specific implementations for Windows/macOS/Linux
-- **Post-Quantum Cryptography**: Future-proof encryption support
+- **Post-Quantum Key Exchange**: Hybrid `mlkem768x25519-sha256` (OpenSSH 9.9+), classical key exchange with other servers
 
 ### ⚠️ Security Warnings
 - **`-insecure` Flag**: Disables host key checking - **USE WITH CAUTION**
@@ -351,7 +351,7 @@ The old complex code is preserved in `_old_complex/` for reference.
 - ✅ SSH connections with standard syntax
 - ✅ SCP file transfers
 - ✅ All security features
-- ✅ Post-quantum cryptography
+- ✅ Post-quantum key exchange
 - ✅ Cross-platform support
 - ✅ Tailscale tsnet integration
 
