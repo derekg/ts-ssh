@@ -21,7 +21,7 @@ A streamlined command-line SSH client and SCP utility that connects to your Tail
 - **Fast startup** - no frameworks or complex initialization
 - **Composable** - works perfectly in scripts and automation
 - **Clear error handling** and helpful feedback
-- **Enterprise-grade security** features built-in
+- **Optional ephemeral nodes** for one-off SSH and SCP sessions
 - **Post-quantum key exchange** (`mlkem768x25519-sha256`) with servers that support it
 
 ## Prerequisites
@@ -92,6 +92,8 @@ Options:
   -T    Disable pseudo-terminal allocation
   -control-url string
         Tailscale control server URL
+  -ephemeral
+        Use a temporary Tailscale identity and log out on exit
   -i string
         SSH private key path (default "~/.ssh/id_rsa")
   -insecure
@@ -110,6 +112,21 @@ Options:
 ```
 
 ## Examples
+
+### Temporary Tailscale identity
+
+The default login persists across invocations. Use `-ephemeral` to register a new node for a single command, shell, or transfer.
+
+```bash
+ts-ssh -ephemeral user@hostname
+ts-ssh -ephemeral -scp file.txt user@hostname:/tmp/
+```
+
+Each invocation needs fresh Tailscale authorization. For automation, provision an ephemeral auth key through `TS_AUTHKEY` using your runner’s secret store. Avoid putting credentials in command arguments. Use only a trusted control server.
+
+In this mode the Tailscale identity stays in memory. The client ignores `-tsnet-dir` and uses a private temporary directory for ancillary files such as log buffers. It attempts logout and removes that directory on normal exit, including remote command errors. Interrupts and termination signals request cleanup. Forced termination or a crash can leave temporary files behind. If logout fails, [Tailscale removes the inactive ephemeral node](https://tailscale.com/docs/features/ephemeral-nodes) later.
+
+SSH authentication, `~/.ssh/known_hosts`, optional audit logs, and transferred files still work normally. Only use machines you trust. A compromised computer can record credentials during the session.
 
 ### Basic SSH Operations
 
@@ -240,19 +257,12 @@ Once authorized, `ts-ssh` stores authentication keys in the state directory (`~/
 
 ## Security
 
-### 🔒 Security Features
-- **Modern SSH Key Support**: Ed25519 prioritized over legacy RSA keys
-- **Host Key Verification**: Comprehensive verification against `~/.ssh/known_hosts`
-- **TTY Security**: Multi-layer validation preventing hijacking attacks
-- **Process Protection**: Credential masking in process lists and environment
-- **Atomic File Operations**: Race condition prevention in file handling
-- **Cross-Platform Security**: Platform-specific implementations for Windows/macOS/Linux
-- **Post-Quantum Key Exchange**: Hybrid `mlkem768x25519-sha256` (OpenSSH 9.9+), classical key exchange with other servers
-
-### ⚠️ Security Warnings
-- **`-insecure` Flag**: Disables host key checking - **USE WITH CAUTION**
-- Only use on trusted networks where MITM attacks are not a concern
-- The program will warn you before proceeding in insecure mode
+- Verify new host fingerprints through a trusted channel. A first-use prompt requires an interactive terminal. For automation, provision verified entries in `~/.ssh/known_hosts` before connecting.
+- `-insecure` disables SSH host verification and allows impersonation. Leave it off.
+- Remote commands run through the remote shell. Keep untrusted data out of command strings. SCP remote paths cannot start with a hyphen or contain control characters, dollar signs, or backticks.
+- SOCKS5 forwarding uses no authentication. An omitted or empty bind address uses loopback. An explicit non-loopback address can expose the proxy to other devices.
+- Keep verbose output private. It can include authentication URLs and connection metadata.
+- SSH prefers hybrid `mlkem768x25519-sha256` key exchange with compatible servers. Host signatures remain classical.
 
 For detailed security information, see [Security Documentation](docs/security/)
 

@@ -1,5 +1,9 @@
 # ts-ssh Release Notes
 
+## [v0.10.0](releases/RELEASE_NOTES_v0.10.0.md)
+
+SSH and SCP can use a temporary Tailscale identity with `-ephemeral`. Saved logins remain the default. This release also tightens host key confirmation, private key handling, SCP paths, and SOCKS5 forwarding.
+
 ## [v0.9.1](releases/RELEASE_NOTES_v0.9.1.md)
 
 Failed SCP downloads preserve existing files. This release adds isolated OpenSSH tests and [binary archives for eight platforms](https://github.com/derekg/ts-ssh/releases/tag/v0.9.1).

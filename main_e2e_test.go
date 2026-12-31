@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -359,27 +359,11 @@ func (s *mockSSHServer) handleConnection(conn net.Conn) {
 }
 
 func generateTestHostKey() (ssh.Signer, error) {
-	// For testing, we can use a simple approach
-	// In production, you'd want to generate proper keys
-	keyPath := filepath.Join(os.TempDir(), fmt.Sprintf("test_host_key_%d", time.Now().UnixNano()))
-	defer os.Remove(keyPath)
-
-	// Create a minimal test key (this is just for testing)
-	// In a real scenario, you'd generate RSA or ED25519 keys properly
-	testKey := []byte(`-----BEGIN OPENSSH PRIVATE KEY-----
-b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
-QyNTUxOQAAACAabc+Qa0zYHY8AO8zKIEsEqhQMO4k9u0P4wYmkV9D4hAAAAJgPVkHED1ZB
-xAAAAAtzc2gtZWQyNTUxOQAAACAabc+Qa0zYHY8AO8zKIEsEqhQMO4k9u0P4wYmkV9D4hA
-AAAECiL7VQKV+qXZTg0F7kCxEMOqTZDJjb3FWLQN7FzzNZFhptz5BrTNgdjwA7zMogSwSq
-FAw7iT27Q/jBiaRX0PiEAAAAEHRlc3RAZXhhbXBsZS5jb20BAgMEBQ==
------END OPENSSH PRIVATE KEY-----`)
-
-	signer, err := ssh.ParsePrivateKey(testKey)
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-
-	return signer, nil
+	return ssh.NewSignerFromKey(privateKey)
 }
 
 // TestE2EMockSSHServer tests with an actual mock SSH server
@@ -391,8 +375,7 @@ func TestE2EMockSSHServer(t *testing.T) {
 	t.Run("mock SSH server setup", func(t *testing.T) {
 		server, err := newMockSSHServer(t)
 		if err != nil {
-			t.Skipf("Could not create mock SSH server: %v", err)
-			return
+			t.Fatal(err)
 		}
 		defer server.Close()
 

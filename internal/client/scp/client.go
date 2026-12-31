@@ -8,7 +8,9 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bramvdbogaerde/go-scp"
 	"golang.org/x/crypto/ssh"
@@ -43,15 +45,14 @@ func HandleCliScp(
 	isUpload bool,
 	verbose bool,
 ) error {
-	logger.Printf("CLI SCP: Host=%s, User=%s, LocalPath=%s, RemotePath=%s, Upload=%t, KeyPath=%s",
-		targetHost, sshUser, localPath, remotePath, isUpload, sshKeyPath)
-
 	if localPath == "" || remotePath == "" {
 		return errors.New("empty local or remote path")
 	}
 
-	// Ensure defaultSSHPort is accessible. For now, define locally if not shared.
-	// const defaultSSHPort = "22" // Already defined in this file for performSCPTransfer
+	// The SCP library passes the remote path through a double-quoted shell argument.
+	if strings.HasPrefix(remotePath, "-") || strings.ContainsAny(remotePath, "$`") || strings.IndexFunc(remotePath, unicode.IsControl) >= 0 {
+		return errors.New("unsupported remote SCP path: avoid leading hyphens, shell expansion and control characters")
+	}
 
 	sshTargetAddr := net.JoinHostPort(targetHost, DefaultSshPort) // Use public constant
 
@@ -110,6 +111,8 @@ func HandleCliScp(
 	}
 
 	logger.Printf("CLI SCP: tsnet Dial successful. Establishing SSH client for SCP...")
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	sshClientConn, chans, reqs, err := ssh.NewClientConn(conn, sshTargetAddr, &cliScpSSHConfig)
 	if err != nil {
 		conn.Close()
@@ -125,7 +128,7 @@ func HandleCliScp(
 	defer scpCl.Close()
 
 	if isUpload {
-		logger.Printf("CLI SCP: Uploading %s to %s@%s:%s", localPath, sshUser, targetHost, remotePath)
+		logger.Printf("CLI SCP: Uploading to %s", targetHost)
 		localFile, errOpen := os.Open(localPath)
 		if errOpen != nil {
 			return fmt.Errorf("CLI SCP: failed to open local file %s for upload: %w", localPath, errOpen)
@@ -144,7 +147,7 @@ func HandleCliScp(
 		}
 		logger.Println("Upload complete")
 	} else { // Download
-		logger.Printf("CLI SCP: Downloading %s@%s:%s to %s", sshUser, targetHost, remotePath, localPath)
+		logger.Printf("CLI SCP: Downloading from %s", targetHost)
 
 		errCopy := security.WriteDownload(localPath, func(f *os.File) error {
 			return scpCl.CopyFromRemote(ctx, f, remotePath)

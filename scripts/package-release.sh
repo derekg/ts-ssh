@@ -9,7 +9,7 @@ trap 'rm -rf "$stage"' EXIT
 install -m 644 ../../LICENSE "$stage/LICENSE"
 install -m 644 "../RELEASE_NOTES_$version.md" "$stage/RELEASE_NOTES.md"
 archives=()
-while read -r hash binary; do
+while read -r _ binary; do
     case "$binary" in
         ts-ssh-"$version"-windows-*.exe)
             archive="${binary%.exe}.zip"

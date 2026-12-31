@@ -161,6 +161,8 @@ func EstablishSSHConnection(srv *tsnet.Server, ctx context.Context, config SSHCo
 	}
 
 	// Establish SSH connection
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, sshTargetAddr, sshConfig)
 	if err != nil {
 		conn.Close()

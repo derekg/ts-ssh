@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -9,9 +10,12 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	osuser "os/user"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
@@ -25,7 +29,9 @@ import (
 // version is set at build time via -ldflags
 var version = "dev"
 
-func main() {
+func main() { os.Exit(run()) }
+
+func run() int {
 	// Initialize security audit logging
 	if err := security.InitSecurityLogger(); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: Failed to initialize security audit logging: %v\n", err)
@@ -38,6 +44,7 @@ func main() {
 		sshUser        = flag.String("l", currentUsername(), "SSH username")
 		sshPort        = flag.String("p", "22", "SSH port")
 		keyPath        = flag.String("i", defaultKeyPath(), "SSH private key path")
+		ephemeral      = flag.Bool("ephemeral", false, "Use a temporary Tailscale identity and log out on exit (ignores -tsnet-dir)")
 		tsnetDir       = flag.String("tsnet-dir", defaultTsnetDir(), "Tailscale state directory")
 		controlURL     = flag.String("control-url", "", "Tailscale control server URL")
 		verbose        = flag.Bool("v", false, "Verbose output")
@@ -53,7 +60,7 @@ func main() {
 
 	if *showVersion {
 		fmt.Println(version)
-		os.Exit(0)
+		return 0
 	}
 
 	// Setup logger
@@ -62,26 +69,39 @@ func main() {
 		logger = log.New(os.Stderr, "", log.LstdFlags)
 	}
 
+	if *insecure && !*verbose {
+		fmt.Fprintln(os.Stderr, "Warning: SSH host key verification is disabled (-insecure).")
+	}
+	ctx := context.Background()
+	if *ephemeral {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		// Restore normal signal handling after cancellation so a second
+		// interrupt can still terminate a blocked terminal prompt.
+		context.AfterFunc(ctx, stop)
+	}
+	network := tailnetOptions{dir: *tsnetDir, controlURL: *controlURL, ephemeral: *ephemeral}
 	args := flag.Args()
 
 	// SCP mode: ts-ssh -scp source dest
 	if *scpMode {
 		if len(args) != 2 {
 			fmt.Fprintf(os.Stderr, "Error: SCP mode requires exactly 2 arguments (source dest)\n")
-			os.Exit(1)
+			return 1
 		}
-		if err := runSCP(args[0], args[1], *sshUser, *keyPath, *tsnetDir, *controlURL, *insecure, *verbose, logger); err != nil {
+		if err := runSCP(ctx, network, args[0], args[1], *sshUser, *keyPath, *insecure, *verbose, logger); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
-		return
+		return 0
 	}
 
 	// SSH mode: ts-ssh [user@]host[:port] [command...]
 	if len(args) < 1 {
 		fmt.Fprintf(os.Stderr, "Error: target hostname required\n\n")
 		flag.Usage()
-		os.Exit(1)
+		return 1
 	}
 
 	target := args[0]
@@ -90,10 +110,15 @@ func main() {
 		remoteCmd = args[1:]
 	}
 
-	if err := runSSH(target, remoteCmd, *sshUser, *sshPort, *keyPath, *tsnetDir, *controlURL, *insecure, *disablePTY, *dynamicForward, *verbose, logger); err != nil {
+	if err := runSSH(ctx, network, target, remoteCmd, *sshUser, *sshPort, *keyPath, *insecure, *disablePTY, *dynamicForward, *verbose, logger); err != nil {
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitStatus() >= 0 {
+			return exitErr.ExitStatus()
+		}
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func usage() {
@@ -107,11 +132,12 @@ func usage() {
 	fmt.Fprintf(os.Stderr, "  %s user@hostname uptime        # Execute command\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s hostname:2222               # Custom port\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s -scp file.txt host:/tmp/    # Copy file\n", os.Args[0])
+	fmt.Fprintf(os.Stderr, "  %s -ephemeral hostname         # Temporary Tailscale identity\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s -v hostname                 # Verbose mode\n", os.Args[0])
 }
 
 // runSSH handles the SSH connection
-func runSSH(target string, remoteCmd []string, defaultUser, defaultPort, keyPath, tsnetDir, controlURL string, insecure, disablePTY bool, dynamicForward string, verbose bool, logger *log.Logger) error {
+func runSSH(ctx context.Context, network tailnetOptions, target string, remoteCmd []string, defaultUser, defaultPort, keyPath string, insecure, disablePTY bool, dynamicForward string, verbose bool, logger *log.Logger) error {
 	// Parse target: [user@]host[:port]
 	sshUser, host, port, err := parseSSHTarget(target, defaultUser, defaultPort)
 	if err != nil {
@@ -130,10 +156,11 @@ func runSSH(target string, remoteCmd []string, defaultUser, defaultPort, keyPath
 	}
 
 	// Initialize tsnet
-	srv, ctx, err := initTailscale(tsnetDir, controlURL, verbose, logger)
+	srv, cleanup, err := network.start(ctx, verbose, logger)
 	if err != nil {
 		return fmt.Errorf("failed to initialize Tailscale: %w", err)
 	}
+	defer cleanup()
 
 	// Establish SSH connection
 	client, err := connectSSH(srv, ctx, sshUser, host, port, keyPath, insecure, verbose, logger)
@@ -141,6 +168,8 @@ func runSSH(target string, remoteCmd []string, defaultUser, defaultPort, keyPath
 		return fmt.Errorf("failed to connect via SSH: %w", err)
 	}
 	defer client.Close()
+	stop := context.AfterFunc(ctx, func() { client.Close() })
+	defer stop()
 
 	// Setup dynamic port forwarding if requested
 	if dynamicForward != "" {
@@ -158,7 +187,7 @@ func runSSH(target string, remoteCmd []string, defaultUser, defaultPort, keyPath
 }
 
 // runSCP handles SCP file transfer
-func runSCP(source, dest, defaultUser, keyPath, tsnetDir, controlURL string, insecure, verbose bool, logger *log.Logger) error {
+func runSCP(ctx context.Context, network tailnetOptions, source, dest, defaultUser, keyPath string, insecure, verbose bool, logger *log.Logger) error {
 	// Determine which is local and which is remote
 	srcHost, srcPath, srcIsRemote := parseSCPArg(source)
 	dstHost, dstPath, dstIsRemote := parseSCPArg(dest)
@@ -200,10 +229,11 @@ func runSCP(source, dest, defaultUser, keyPath, tsnetDir, controlURL string, ins
 	}
 
 	// Initialize tsnet
-	srv, ctx, err := initTailscale(tsnetDir, controlURL, verbose, logger)
+	srv, cleanup, err := network.start(ctx, verbose, logger)
 	if err != nil {
 		return fmt.Errorf("failed to initialize Tailscale: %w", err)
 	}
+	defer cleanup()
 
 	// Get current user for SCP client
 	currentUser, err := osuser.Current()
@@ -283,53 +313,6 @@ func parseSCPArg(arg string) (host, path string, isRemote bool) {
 	return "", arg, false
 }
 
-// initTailscale initializes tsnet and returns server and context
-func initTailscale(tsnetDir, controlURL string, verbose bool, logger *log.Logger) (*tsnet.Server, context.Context, error) {
-	// Ensure directory exists
-	if err := os.MkdirAll(tsnetDir, 0700); err != nil {
-		return nil, nil, fmt.Errorf("failed to create tsnet directory: %w", err)
-	}
-
-	srv := &tsnet.Server{
-		Dir:        tsnetDir,
-		Hostname:   ClientName,
-		ControlURL: controlURL,
-	}
-
-	// Configure logging
-	if verbose {
-		srv.Logf = logger.Printf
-		srv.UserLogf = logger.Printf
-	} else {
-		// Silent mode - only show auth URLs
-		srv.Logf = func(string, ...interface{}) {}
-		srv.UserLogf = func(format string, args ...interface{}) {
-			msg := fmt.Sprintf(format, args...)
-			if strings.Contains(msg, "https://") {
-				fmt.Fprintf(os.Stderr, "\nTo authenticate, visit:\n%s\n\n", extractURL(msg))
-			}
-		}
-	}
-
-	ctx := context.Background()
-
-	if !verbose {
-		fmt.Fprintf(os.Stderr, "Connecting to Tailscale...\n")
-	}
-
-	status, err := srv.Up(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to bring up Tailscale: %w", err)
-	}
-
-	// Show auth URL if needed
-	if status != nil && status.AuthURL != "" {
-		fmt.Fprintf(os.Stderr, "\nTo authenticate, visit:\n%s\n\n", status.AuthURL)
-	}
-
-	return srv, ctx, nil
-}
-
 // connectSSH establishes SSH connection
 func connectSSH(srv *tsnet.Server, ctx context.Context, user, host, port, keyPath string, insecure, verbose bool, logger *log.Logger) (*ssh.Client, error) {
 	currentUser, err := osuser.Current()
@@ -353,7 +336,7 @@ func connectSSH(srv *tsnet.Server, ctx context.Context, user, host, port, keyPat
 
 // execRemoteCommand executes a remote command
 func execRemoteCommand(client *ssh.Client, cmd []string, logger *log.Logger) error {
-	logger.Printf("Executing remote command: %v\n", cmd)
+	logger.Println("Executing remote command")
 
 	session, err := client.NewSession()
 	if err != nil {
@@ -367,9 +350,6 @@ func execRemoteCommand(client *ssh.Client, cmd []string, logger *log.Logger) err
 
 	cmdStr := strings.Join(cmd, " ")
 	if err := session.Run(cmdStr); err != nil {
-		if exitErr, ok := err.(*ssh.ExitError); ok {
-			os.Exit(exitErr.ExitStatus())
-		}
 		return fmt.Errorf("remote command failed: %w", err)
 	}
 
@@ -480,6 +460,9 @@ func setupDynamicForward(client *ssh.Client, forwardSpec string, verbose bool, l
 			return fmt.Errorf("invalid dynamic forward specification: %s", forwardSpec)
 		}
 		bindAddr = host
+		if bindAddr == "" {
+			bindAddr = "localhost"
+		}
 		port = p
 	}
 
@@ -489,7 +472,7 @@ func setupDynamicForward(client *ssh.Client, forwardSpec string, verbose bool, l
 	}
 
 	// Validate bind address for security
-	// Allow localhost, 127.0.0.1, ::1, and empty (defaults to all interfaces)
+	// Allow localhost, 127.0.0.1, ::1, and empty (defaults to localhost)
 	// Warn on binding to non-localhost addresses as they expose the proxy to network
 	if bindAddr != "" && bindAddr != "localhost" && bindAddr != "127.0.0.1" && bindAddr != "::1" {
 		// Parse to check if it's a valid IP
@@ -497,9 +480,7 @@ func setupDynamicForward(client *ssh.Client, forwardSpec string, verbose bool, l
 		if ip == nil && bindAddr != "0.0.0.0" && bindAddr != "::" {
 			return fmt.Errorf("invalid bind address: %s", bindAddr)
 		}
-		if verbose {
-			logger.Printf("Warning: Binding SOCKS5 proxy to %s exposes it to the network\n", bindAddr)
-		}
+		fmt.Fprintf(os.Stderr, "Warning: SOCKS5 proxy on %s accepts unauthenticated connections.\n", bindAddr)
 	}
 
 	listenAddr := net.JoinHostPort(bindAddr, port)
@@ -538,6 +519,7 @@ func setupDynamicForward(client *ssh.Client, forwardSpec string, verbose bool, l
 // handleSOCKS5 handles a SOCKS5 connection
 func handleSOCKS5(client *ssh.Client, localConn net.Conn, verbose bool, logger *log.Logger) {
 	defer localConn.Close()
+	localConn.SetDeadline(time.Now().Add(30 * time.Second))
 
 	// Read greeting: VER NMETHODS
 	greeting := make([]byte, 2)
@@ -553,12 +535,16 @@ func handleSOCKS5(client *ssh.Client, localConn net.Conn, verbose bool, logger *
 		}
 		return
 	}
-	// Drain the methods list (we always respond with "no auth")
+	// Only select no-auth when offered by the client.
 	methods := make([]byte, greeting[1])
 	if _, err := io.ReadFull(localConn, methods); err != nil {
 		return
 	}
 
+	if bytes.IndexByte(methods, 0) < 0 {
+		localConn.Write([]byte{5, 0xff})
+		return
+	}
 	// Reply: no authentication required
 	if _, err := localConn.Write([]byte{0x05, 0x00}); err != nil {
 		if verbose {
@@ -630,7 +616,7 @@ func handleSOCKS5(client *ssh.Client, localConn net.Conn, verbose bool, logger *
 	port := uint16(portBytes[0])<<8 | uint16(portBytes[1])
 	targetAddr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
 	if verbose {
-		logger.Printf("SOCKS5 forwarding to: %s\n", targetAddr)
+		logger.Printf("SOCKS5 forwarding to: %q\n", targetAddr)
 	}
 
 	// Dial through SSH
@@ -652,12 +638,18 @@ func handleSOCKS5(client *ssh.Client, localConn net.Conn, verbose bool, logger *
 		return
 	}
 
-	// Bidirectional copy: one direction in goroutine, one in current goroutine
+	localConn.SetDeadline(time.Time{})
 	done := make(chan struct{}, 1)
 	go func() {
 		io.Copy(remoteConn, localConn)
+		if half, ok := remoteConn.(interface{ CloseWrite() error }); ok {
+			half.CloseWrite()
+		} else {
+			remoteConn.Close()
+		}
 		done <- struct{}{}
 	}()
 	io.Copy(localConn, remoteConn)
+	localConn.Close()
 	<-done
 }

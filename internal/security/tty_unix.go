@@ -18,12 +18,12 @@ func validateTTYOwnership(info os.FileInfo, ttyPath string) error {
 		return fmt.Errorf("cannot get TTY ownership information on this platform")
 	}
 
-	currentUID := uint32(os.Getuid())
-	currentGID := uint32(os.Getgid())
+	currentUID := os.Getuid()
+	currentGID := os.Getgid()
 
 	// Check ownership - TTY should be owned by current user OR root (for system terminals)
 	// Also allow if owned by current user's group (common in some environments)
-	if stat.Uid != currentUID && stat.Uid != 0 && stat.Gid != currentGID {
+	if int64(stat.Uid) != int64(currentUID) && stat.Uid != 0 && int64(stat.Gid) != int64(currentGID) {
 		return fmt.Errorf("TTY not owned by current user, root, or current group (owned by UID %d, GID %d, current UID %d, GID %d)",
 			stat.Uid, stat.Gid, currentUID, currentGID)
 	}
@@ -73,11 +73,11 @@ func validateOpenTTYOwnership(info os.FileInfo) error {
 		return fmt.Errorf("cannot get opened TTY ownership information")
 	}
 
-	currentUID := uint32(os.Getuid())
-	currentGID := uint32(os.Getgid())
+	currentUID := os.Getuid()
+	currentGID := os.Getgid()
 
 	// Use same relaxed ownership logic as validateTTYOwnership
-	if stat.Uid != currentUID && stat.Uid != 0 && stat.Gid != currentGID {
+	if int64(stat.Uid) != int64(currentUID) && stat.Uid != 0 && int64(stat.Gid) != int64(currentGID) {
 		return fmt.Errorf("opened TTY ownership changed (owned by UID %d, GID %d, current UID %d, GID %d)",
 			stat.Uid, stat.Gid, currentUID, currentGID)
 	}

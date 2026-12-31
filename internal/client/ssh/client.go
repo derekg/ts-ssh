@@ -166,10 +166,14 @@ func handleInputWithTerminalState(stdinPipe io.WriteCloser, done chan bool, logg
 }
 
 func promptUserViaTTY(prompt string, logger *log.Logger) (string, error) {
-	// Try secure TTY access first
+	// Redirected input may be remote command data, never host-key consent.
 	result, err := security.PromptUserSecurely(prompt)
 	if err != nil {
-		logger.Printf("Warning: Could not use secure TTY for prompt: %v. Falling back to stdin.", err)
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			return "", fmt.Errorf("host key confirmation requires a terminal: %w", err)
+		}
+		logger.Printf("Could not use secure TTY for prompt: %v", err)
+		fmt.Fprint(os.Stderr, prompt)
 		fmt.Fprint(os.Stderr, "(secure TTY unavailable, reading from stdin): ")
 		var response string
 		_, scanErr := fmt.Scanln(&response)
@@ -226,7 +230,22 @@ func LoadPrivateKey(path string, logger *log.Logger) (ssh.AuthMethod, error) {
 	if path == "" {
 		return nil, errors.New("private key path is empty")
 	}
-	keyBytes, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("opening key file %q failed: %w", path, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("checking private key: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("SSH private key must be a regular file")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("private key %q is accessible to other users, restrict it to its owner", path)
+	}
+	keyBytes, err := io.ReadAll(f)
 	if err != nil {
 		return nil, fmt.Errorf("reading key file %q failed: %w", path, err)
 	}
@@ -359,7 +378,7 @@ func appendKnownHost(knownHostsPath, hostname string, remote net.Addr, key ssh.P
 		return errors.New("cannot append known host: path is empty")
 	}
 
-	f, err := os.OpenFile(knownHostsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	f, err := security.CreateSecureFileForAppend(knownHostsPath, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to open %s to append new key: %w", knownHostsPath, err)
 	}

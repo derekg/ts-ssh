@@ -44,21 +44,12 @@ func getSecureTTY() (*os.File, error) {
 
 // getTTYPath determines the correct TTY path with security validation
 func getTTYPath() (string, error) {
-	// Check environment variable first (but validate it)
-	if ttyname := os.Getenv("TTY"); ttyname != "" {
-		if err := validateTTYPath(ttyname); err != nil {
-			return "", fmt.Errorf("TTY environment variable points to invalid path: %w", err)
-		}
-		return ttyname, nil
+	// Only use the controlling terminal. An environment variable cannot
+	// establish that another device belongs to this session.
+	if name := os.Getenv("TTY"); name != "" && name != "/dev/tty" {
+		return "", errors.New("TTY must refer to the controlling terminal")
 	}
-
-	// Fallback to /dev/tty if it exists and is safe
-	ttyPath := "/dev/tty"
-	if err := validateTTYPath(ttyPath); err != nil {
-		return "", fmt.Errorf("default TTY path is unsafe: %w", err)
-	}
-
-	return ttyPath, nil
+	return "/dev/tty", validateTTYPath("/dev/tty")
 }
 
 // validateTTYPath performs basic validation on a TTY path

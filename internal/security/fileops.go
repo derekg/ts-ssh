@@ -38,18 +38,32 @@ func CreateSecureFile(filename string, mode os.FileMode) (*os.File, error) {
 
 // createSecureFileForAppend creates or opens a file for appending with secure permissions
 func CreateSecureFileForAppend(filename string, mode os.FileMode) (*os.File, error) {
-	// First, try to open existing file
-	if _, err := os.Stat(filename); err == nil {
-		// File exists, verify its permissions
-		if err := verifyFilePermissions(filename, mode); err != nil {
-			return nil, fmt.Errorf("existing file has insecure permissions: %w", err)
-		}
-		// Open for append
-		return os.OpenFile(filename, os.O_WRONLY|os.O_APPEND, mode)
+	info, err := os.Lstat(filename)
+	if os.IsNotExist(err) {
+		return CreateSecureFile(filename, mode)
 	}
-
-	// File doesn't exist, create it securely
-	return CreateSecureFile(filename, mode)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected regular file at %s", filename)
+	}
+	f, err := os.OpenFile(filename, os.O_WRONLY|os.O_APPEND, mode)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, fmt.Errorf("cannot verify file identity for %s", filename)
+	}
+	if opened.Mode() != mode {
+		if err := f.Chmod(mode); err != nil {
+			f.Close()
+			return nil, err
+		}
+	}
+	return f, nil
 }
 
 // CreateSecureKnownHostsFile creates a known_hosts file with secure permissions
@@ -63,10 +77,6 @@ func CreateSecureKnownHostsFile(knownHostsPath string) error {
 	// Create known_hosts file atomically with secure permissions
 	file, err := CreateSecureFileForAppend(knownHostsPath, 0600)
 	if err != nil {
-		if os.IsExist(err) {
-			// File already exists, verify permissions
-			return verifyFilePermissions(knownHostsPath, 0600)
-		}
 		return err
 	}
 	defer file.Close()
@@ -77,19 +87,6 @@ func CreateSecureKnownHostsFile(knownHostsPath string) error {
 		return err
 	}
 
-	return nil
-}
-
-// verifyFilePermissions checks if a file has the expected permissions
-func verifyFilePermissions(filename string, expectedMode os.FileMode) error {
-	info, err := os.Stat(filename)
-	if err != nil {
-		return err
-	}
-
-	if info.Mode() != expectedMode {
-		return os.Chmod(filename, expectedMode)
-	}
 	return nil
 }
 

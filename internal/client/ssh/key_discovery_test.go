@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -203,5 +205,21 @@ func TestLegacyCompatibility(t *testing.T) {
 	result := discoverSSHKey(tempHome, logger)
 	if result != rsaPath {
 		t.Errorf("Expected to find RSA key %s in legacy setup, got %s", rsaPath, result)
+	}
+}
+
+func TestRejectSharedPrivateKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows uses ACLs")
+	}
+	path := filepath.Join(t.TempDir(), "id")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadPrivateKey(path, log.New(io.Discard, "", 0)); err == nil || !strings.Contains(err.Error(), "restrict it to its owner") {
+		t.Fatalf("expected permission error, got %v", err)
 	}
 }

@@ -31,8 +31,7 @@ func parseSSHConfig(configPath, hostname string) (*SSHConfigOptions, error) {
 	defer file.Close()
 
 	options := &SSHConfigOptions{}
-	inHostSection := false
-	matchesGlobal := true
+	inHostSection := true // Global options precede the first Host block.
 
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
@@ -60,7 +59,7 @@ func parseSSHConfig(configPath, hostname string) (*SSHConfigOptions, error) {
 		}
 
 		// Only process options if we're in a matching host section or global section
-		if !inHostSection && !matchesGlobal {
+		if !inHostSection {
 			continue
 		}
 

@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"os/user"
+	"strings"
 	"testing"
 )
 
@@ -218,5 +219,14 @@ func TestScpInsecureMode(t *testing.T) {
 	// Should be validation error
 	if err.Error() != "empty local or remote path" {
 		t.Errorf("Expected validation error, got: %s", err.Error())
+	}
+}
+
+func TestRemotePathValidation(t *testing.T) {
+	for _, path := range []string{"-option", "$variable", "bad\nname", "bad\x00name", "tick\x60name"} {
+		err := HandleCliScp(nil, context.Background(), log.New(io.Discard, "", 0), "tester", "", false, nil, "file", path, "srv", true, false)
+		if err == nil || !strings.Contains(err.Error(), "unsupported remote SCP path") {
+			t.Errorf("unexpected error for %q: %v", path, err)
+		}
 	}
 }

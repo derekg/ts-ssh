@@ -168,7 +168,7 @@ func TestCreateSecureKnownHostsFile(t *testing.T) {
 	}
 }
 
-func TestVerifyFilePermissions(t *testing.T) {
+func TestAppendTightensPermissions(t *testing.T) {
 	tempDir, err := ioutil.TempDir("", "verify-perms-test")
 	if err != nil {
 		t.Fatalf("Failed to create temp dir: %v", err)
@@ -185,10 +185,11 @@ func TestVerifyFilePermissions(t *testing.T) {
 	file.Close()
 
 	// Verify it fixes permissions
-	err = verifyFilePermissions(testFile, 0600)
+	f, err := CreateSecureFileForAppend(testFile, 0600)
 	if err != nil {
-		t.Errorf("verifyFilePermissions() failed: %v", err)
+		t.Fatal(err)
 	}
+	f.Close()
 
 	// Check permissions were actually changed
 	info, err := os.Stat(testFile)
@@ -457,5 +458,21 @@ func TestDownloadRenameFailure(t *testing.T) {
 	dir := t.TempDir()
 	if err := WriteDownload(dir, func(*os.File) error { return nil }); err == nil {
 		t.Fatal("expected error replacing a directory")
+	}
+}
+
+func TestAppendRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "file")
+	link := filepath.Join(dir, "link")
+	if err := os.WriteFile(target, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	if f, err := CreateSecureFileForAppend(link, 0600); err == nil {
+		f.Close()
+		t.Fatal("appended through symlink")
 	}
 }

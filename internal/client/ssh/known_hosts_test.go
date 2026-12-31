@@ -123,3 +123,48 @@ func TestKnownHostsOnlyInvalidEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestPipedInputCannotAcceptUnknownKey(t *testing.T) {
+	currentUser, path := writeKnownHosts(t, "")
+	pipe, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	if _, err = writer.WriteString("yes\n"); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	old := os.Stdin
+	os.Stdin = pipe
+	defer func() { os.Stdin = old }()
+	cb, err := CreateKnownHostsCallback(currentUser, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cb("srv:22", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 22}, newHostKey(t)); err == nil {
+		t.Fatal("accepted piped confirmation")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("known_hosts changed")
+	}
+}
+
+func TestUnrelatedHostConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(path, []byte("Host other\n StrictHostKeyChecking no\n IdentityFile wrong\nHost target\n User alice\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseSSHConfig(path, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.User != "alice" || c.IdentityFile != "" || c.HostKeyChecking != "" {
+		t.Fatal("unrelated host options applied")
+	}
+}
